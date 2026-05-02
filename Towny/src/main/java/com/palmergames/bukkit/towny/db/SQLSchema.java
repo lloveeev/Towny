@@ -1,14 +1,11 @@
 package com.palmergames.bukkit.towny.db;
 
-import com.github.bsideup.jabel.Desugar;
 import com.palmergames.bukkit.towny.TownyMessaging;
 import com.palmergames.bukkit.towny.TownySettings;
 import com.palmergames.bukkit.towny.db.TownySQLSource.TownyDBTableType;
 
 import java.sql.Connection;
-import java.sql.DatabaseMetaData;
 import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
@@ -20,9 +17,7 @@ import java.util.Locale;
  */
 public class SQLSchema {
 
-	private static final String SQLDB_NAME = TownySettings.getSQLDBName();
 	private static final String TABLE_PREFIX = TownySettings.getSQLTablePrefix().toUpperCase(Locale.ROOT);
-	private static final int MYSQL_DUPLICATE_COLUMN_ERR = 1060;
 
 	/**
 	 * Create and update database schema.
@@ -90,55 +85,82 @@ public class SQLSchema {
 	 * Generic create table statement for the Name keyed TownyDBTableTypes
 	 */
 	private static String fetchCreateNamedStatement(TownyDBTableType tableType) {
-		return "CREATE TABLE IF NOT EXISTS " + TABLE_PREFIX + tableType.tableName() + " (`name` VARCHAR(32) NOT NULL,PRIMARY KEY (`name`))";
+		return "CREATE TABLE IF NOT EXISTS " + tableName(tableType) + " ("
+			+ column("`name` VARCHAR(32) NOT NULL") + ", PRIMARY KEY (" + quoteIdentifier("name") + "))";
 	}
 
 	/*
 	 * Create table statement for the PlotGroups that originally got keyed with groupID
 	 */
 	private static String fetchCreatePlotGroupStatement(TownyDBTableType tableType) {
-		return "CREATE TABLE IF NOT EXISTS " + TABLE_PREFIX + tableType.tableName() + " (`groupID` VARCHAR(36) NOT NULL,PRIMARY KEY (`groupID`))";
+		return "CREATE TABLE IF NOT EXISTS " + tableName(tableType) + " ("
+			+ column("`groupID` VARCHAR(36) NOT NULL") + ", PRIMARY KEY (" + quoteIdentifier("groupID") + "))";
 	}
 
 	/*
 	 * Generic create table statement for the UUID keyed TownyDBTableTypes
 	 */
 	private static String fetchCreateUUIDStatement(TownyDBTableType tableType) {
-		return "CREATE TABLE IF NOT EXISTS " + TABLE_PREFIX + tableType.tableName() + " (`uuid` VARCHAR(36) NOT NULL,PRIMARY KEY (`uuid`))";
+		return "CREATE TABLE IF NOT EXISTS " + tableName(tableType) + " ("
+			+ column("`uuid` VARCHAR(36) NOT NULL") + ", PRIMARY KEY (" + quoteIdentifier("uuid") + "))";
 	}
 
 	/*
 	 * Special create table statement for the TownBlock TownyDBTableType
 	 */
 	private static String fetchCreateTownBlocksStatement() {
-		return "CREATE TABLE IF NOT EXISTS " + TABLE_PREFIX + "TOWNBLOCKS (`world` VARCHAR(36) NOT NULL,`x` mediumint NOT NULL,`z` mediumint NOT NULL,PRIMARY KEY (`world`,`x`,`z`))";
+		return "CREATE TABLE IF NOT EXISTS " + tableName(TownyDBTableType.TOWNBLOCK) + " ("
+			+ column("`world` VARCHAR(36) NOT NULL") + ", "
+			+ column("`x` mediumint NOT NULL") + ", "
+			+ column("`z` mediumint NOT NULL") + ", PRIMARY KEY ("
+			+ quoteIdentifier("world") + "," + quoteIdentifier("x") + "," + quoteIdentifier("z") + "))";
 	}
 	
 	private static String fetchCreateCooldownsStatement(TownyDBTableType tableType) {
-		return "CREATE TABLE IF NOT EXISTS " + TABLE_PREFIX + tableType.tableName() + " (`key` varchar(200) not null, primary key (`key`))";
+		return "CREATE TABLE IF NOT EXISTS " + tableName(tableType) + " ("
+			+ column("`key` varchar(200) not null") + ", primary key (" + quoteIdentifier("key") + "))";
 	}
 
 	/*
 	 * Create table statement for the TownyWorld, with a larger varchar.
 	 */
 	private static String fetchCreateWorldStatemnt(TownyDBTableType tableType) {
-		return "CREATE TABLE IF NOT EXISTS " + TABLE_PREFIX + tableType.tableName() + " (`name` VARCHAR(64) NOT NULL,PRIMARY KEY (`name`))";
+		return "CREATE TABLE IF NOT EXISTS " + tableName(tableType) + " ("
+			+ column("`name` VARCHAR(64) NOT NULL") + ", PRIMARY KEY (" + quoteIdentifier("name") + "))";
 	}
 
 	/*
 	 * Update a table in the database to make sure that each column is present. 
 	 */
 	private static void updateTable(Connection cntx, TownyDBTableType tableType, List<String> columns) {
-		String update = "ALTER TABLE `" + SQLDB_NAME + "`.`" + TABLE_PREFIX + tableType.tableName() + "` ADD COLUMN ";
+		String update = "ALTER TABLE " + tableName(tableType) + " ADD COLUMN IF NOT EXISTS ";
 		for (String column : columns) {
-			try (PreparedStatement ps = cntx.prepareStatement(update + column)) {
+			try (PreparedStatement ps = cntx.prepareStatement(update + column(column))) {
 				ps.executeUpdate();
 			} catch (SQLException ee) {
-				if (ee.getErrorCode() != MYSQL_DUPLICATE_COLUMN_ERR)
-					TownyMessaging.sendErrorMsg("Error updating table " + tableType.tableName() + ":" + ee.getMessage());
+				TownyMessaging.sendErrorMsg("Error updating table " + tableType.tableName() + ":" + ee.getMessage());
 			}
 		}
 		TownyMessaging.sendDebugMsg("Table " + tableType.tableName() + " is updated!");
+	}
+
+	private static String tableName(TownyDBTableType tableType) {
+		return TABLE_PREFIX + tableType.tableName();
+	}
+
+	private static String quoteIdentifier(String identifier) {
+		return "\"" + identifier.replace("\"", "\"\"") + "\"";
+	}
+
+	private static String column(String definition) {
+		return definition
+			.replace('`', '"')
+			.replaceAll("(?i)\\bmediumtext\\b", "TEXT")
+			.replaceAll("(?i)\\bmediumint\\b", "INTEGER")
+			.replaceAll("(?i)\\bint\\(11\\)", "INTEGER")
+			.replaceAll("(?i)\\blong\\b", "BIGINT")
+			.replaceAll("(?i)\\btinyint\\b", "SMALLINT")
+			.replaceAll("(?i)\\bbool\\b", "BOOLEAN");
 	}
 
 	/*
@@ -382,27 +404,16 @@ public class SQLSchema {
 	 * @param column  column to drop from the given table.
 	 */
 	private static void dropColumn(Connection cntx, String table, String column) {
-		String update;
-
 		try (Statement s = cntx.createStatement()) {
-			DatabaseMetaData md = cntx.getMetaData();
-			ResultSet rs = md.getColumns(null, null, table, column);
-			if (!rs.next())
-				return;
-
-			update = "ALTER TABLE `" + SQLDB_NAME + "`.`" + table + "` DROP COLUMN `" + column + "`";
-
-			s.executeUpdate(update);
+			s.executeUpdate("ALTER TABLE " + table + " DROP COLUMN IF EXISTS " + quoteIdentifier(column));
 
 			TownyMessaging.sendDebugMsg("Table " + table + " has dropped the " + column + " column.");
 
 		} catch (SQLException ee) {
-			if (ee.getErrorCode() != MYSQL_DUPLICATE_COLUMN_ERR)
-				TownyMessaging.sendErrorMsg("Error updating table " + table + ":" + ee.getMessage());
+			TownyMessaging.sendErrorMsg("Error updating table " + table + ":" + ee.getMessage());
 		}
 	}
 
-	@Desugar
 	private record ColumnUpdate(String table, String column) {
 		private static ColumnUpdate update(String table, String column) {
 			return new ColumnUpdate(SQLSchema.TABLE_PREFIX + table, column);

@@ -891,13 +891,20 @@ public class TownyAdminCommand extends BaseCommand implements CommandExecutor {
 
 	private void parseAdminMySQLDump(CommandSender sender) throws TownyException {
 		checkPermOrThrow(sender, PermissionNodes.TOWNY_COMMAND_TOWNYADMIN_MYSQLDUMP.getNode());
-		if (TownySettings.getSaveDatabase().equalsIgnoreCase("mysql") && TownySettings.getLoadDatabase().equalsIgnoreCase("mysql")) {
+		if (isSQLDatabase(TownySettings.getSaveDatabase()) && isSQLDatabase(TownySettings.getLoadDatabase())) {
 			TownyDataSource dataSource = new TownyFlatFileSource(plugin, TownyUniverse.getInstance());
 			dataSource.saveAll();
 			TownyMessaging.sendMsg(sender, Translatable.of("msg_mysql_dump_success"));
 			return;
 		}
 		throw new TownyException(Translatable.of("msg_err_mysql_not_being_used"));
+	}
+
+	private boolean isSQLDatabase(String database) {
+		return switch (database.toLowerCase(Locale.ROOT)) {
+			case "mysql", "postgres", "postgresql" -> true;
+			default -> false;
+		};
 	}
 
 	private void parseAdminNewDay(CommandSender sender) throws NoPermissionException, TownyException {

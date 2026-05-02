@@ -174,7 +174,9 @@ public class TownyUniverse {
                 this.loadDataSource = new TownyFlatFileSource(towny, this);
                 break;
             }
-            case "mysql": {
+            case "mysql":
+            case "postgres":
+            case "postgresql": {
                 this.loadDataSource = new TownySQLSource(towny, this);
                 break;
             }
@@ -217,7 +219,9 @@ public class TownyUniverse {
                     this.saveDataSource = this.loadDataSource instanceof TownyFlatFileSource ? this.loadDataSource : new TownyFlatFileSource(towny, this);
                     break;
                 }
-                case "mysql": {
+                case "mysql":
+                case "postgres":
+                case "postgresql": {
                     this.saveDataSource = this.loadDataSource instanceof TownySQLSource ? this.loadDataSource : new TownySQLSource(towny, this);
                     break;
                 }

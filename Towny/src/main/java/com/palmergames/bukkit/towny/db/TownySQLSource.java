@@ -1,5 +1,5 @@
 /*
- * Towny MYSQL Source by StPinker
+ * Towny PostgreSQL Source by StPinker
  *
  * Released under LGPL
  */
@@ -45,7 +45,6 @@ import org.jetbrains.annotations.ApiStatus;
 
 import java.io.File;
 import java.sql.Connection;
-import java.sql.Driver;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -84,26 +83,15 @@ public final class TownySQLSource extends TownyDatabaseHandler {
 		 */
 		tb_prefix = TownySettings.getSQLTablePrefix().toUpperCase();
 		
-		String dsn = "jdbc:mysql://" + TownySettings.getSQLHostName() + ":" + TownySettings.getSQLPort() + "/" + TownySettings.getSQLDBName() + TownySettings.getSQLFlags();
+		String dsn = "jdbc:postgresql://" + TownySettings.getSQLHostName() + ":" + TownySettings.getSQLPort() + "/" + TownySettings.getSQLDBName() + TownySettings.getSQLFlags();
 		HikariConfig config = new HikariConfig();
 		
-		config.setPoolName("Towny MySQL");
+		config.setPoolName("Towny PostgreSQL");
+		config.setDriverClassName("org.postgresql.Driver");
 		config.setJdbcUrl(dsn);
 
 		config.setUsername(TownySettings.getSQLUsername());
 		config.setPassword(TownySettings.getSQLPassword());
-
-		config.addDataSourceProperty("cachePrepStmts", "true");
-		config.addDataSourceProperty("prepStmtCacheSize", "250");
-		config.addDataSourceProperty("prepStmtCacheSqlLimit", "2048");
-		config.addDataSourceProperty("useServerPrepStmts", "true");
-		config.addDataSourceProperty("useLocalSessionState", "true");
-		config.addDataSourceProperty("rewriteBatchedStatements", "true");
-		config.addDataSourceProperty("cacheResultSetMetadata", "true");
-		config.addDataSourceProperty("cacheServerConfiguration", "true");
-		config.addDataSourceProperty("elideSetAutoCommits", "true");
-		config.addDataSourceProperty("maintainTimeStats", "false");
-		config.addDataSourceProperty("cacheCallableStmts", "true");
 
 		config.setMaximumPoolSize(TownySettings.getMaxPoolSize());
 		config.setMaxLifetime(TownySettings.getMaxLifetime());
@@ -113,15 +101,7 @@ public final class TownySQLSource extends TownyDatabaseHandler {
 		 * Register the driver (if possible)
 		 */
 		try {
-			Driver driver;
-			try {
-				driver = (Driver) Class.forName("com.mysql.cj.jdbc.Driver").getDeclaredConstructor().newInstance();
-			} catch (ClassNotFoundException e) {
-				// The non deprecated driver was not found, fall back to the deprecated one.
-				driver = (Driver) Class.forName("com.mysql.jdbc.Driver").getDeclaredConstructor().newInstance();
-			}
-			
-			DriverManager.registerDriver(driver);
+			DriverManager.registerDriver(new org.postgresql.Driver());
 		} catch (Exception e) {
 			plugin.getLogger().severe("Driver error: " + e);
 		}
@@ -174,6 +154,30 @@ public final class TownySQLSource extends TownyDatabaseHandler {
 	 */
 	public Connection getConnection() throws SQLException {
 		return this.hikariDataSource.getConnection();
+	}
+
+	private String quoteIdentifier(String identifier) {
+		return "\"" + identifier.replace("\"", "\"\"") + "\"";
+	}
+
+	private String tableName(String tbName) {
+		return tb_prefix + tbName.toUpperCase(Locale.ROOT);
+	}
+
+	private void setStatementParameter(PreparedStatement statement, int index, Object element) throws SQLException {
+		if (element == null) {
+			statement.setObject(index, null);
+		} else if (element instanceof String) {
+			statement.setString(index, (String) element);
+		} else if (element instanceof Boolean) {
+			statement.setBoolean(index, (Boolean) element);
+		} else if (element instanceof UUID) {
+			statement.setString(index, element.toString());
+		} else if (element instanceof CharSequence) {
+			statement.setString(index, element.toString());
+		} else {
+			statement.setObject(index, element);
+		}
 	}
 	
 	@SuppressWarnings("unused")
@@ -231,13 +235,13 @@ public final class TownySQLSource extends TownyDatabaseHandler {
 				// Build the prepared statement string appropriate for
 				// the number of keys/values we are inserting.
 
-				code = new StringBuilder("REPLACE INTO " + tb_prefix + (tb_name.toUpperCase()) + " ");
+				code = new StringBuilder("INSERT INTO " + tableName(tb_name) + " ");
 				StringBuilder keycode = new StringBuilder("(");
 				StringBuilder valuecode = new StringBuilder(" VALUES (");
 
 				for (int count = 0; count < args.size(); count++) {
 
-					keycode.append("`").append(aKeys[count]).append("`");
+					keycode.append(quoteIdentifier(aKeys[count]));
 					valuecode.append("?");
 
 					if ((count < (args.size() - 1))) {
@@ -263,11 +267,11 @@ public final class TownySQLSource extends TownyDatabaseHandler {
 				// Build the prepared statement string appropriate for
 				// the number of keys/values we are inserting.
 
-				code = new StringBuilder("UPDATE " + tb_prefix + (tb_name.toUpperCase()) + " SET ");
+				code = new StringBuilder("UPDATE " + tableName(tb_name) + " SET ");
 
 				for (int count = 0; count < args.size(); count++) {
 
-					code.append("`").append(aKeys[count]).append("` = ?");
+					code.append(quoteIdentifier(aKeys[count])).append(" = ?");
 
 					// Push value for each entry.
 
@@ -282,7 +286,7 @@ public final class TownySQLSource extends TownyDatabaseHandler {
 
 				for (int count = 0; count < keys.size(); count++) {
 
-					code.append("`").append(keys.get(count)).append("` = ?");
+					code.append(quoteIdentifier(keys.get(count))).append(" = ?");
 
 					// Add extra values for the WHERE conditionals.
 
@@ -301,21 +305,7 @@ public final class TownySQLSource extends TownyDatabaseHandler {
 
 			for (int count = 0; count < parameters.size(); count++) {
 
-				Object element = parameters.get(count);
-
-				if (element instanceof String) {
-
-					stmt.setString(count + 1, (String) element);
-
-				} else if (element instanceof Boolean) {
-
-					stmt.setString(count + 1, ((Boolean) element) ? "1" : "0");
-
-				} else {
-
-					stmt.setObject(count + 1, element.toString());
-
-				}
+				setStatementParameter(stmt, count + 1, parameters.get(count));
 
 			}
 
@@ -377,12 +367,12 @@ public final class TownySQLSource extends TownyDatabaseHandler {
 
 		try {
 			StringBuilder wherecode = new StringBuilder(
-					"DELETE FROM " + tb_prefix + (tb_name.toUpperCase()) + " WHERE ");
+					"DELETE FROM " + tableName(tb_name) + " WHERE ");
 
 			Iterator<? extends Map.Entry<String, ?>> i = args.entrySet().iterator();
 			while (i.hasNext()) {
 				Map.Entry<String, ?> me = i.next();
-				wherecode.append("`").append(me.getKey()).append("` = ?");
+				wherecode.append(quoteIdentifier(me.getKey())).append(" = ?");
 				wherecode.append(i.hasNext() ? " AND " : "");
 			}
 			int rs;
@@ -390,13 +380,7 @@ public final class TownySQLSource extends TownyDatabaseHandler {
 				 PreparedStatement statement = connection.prepareStatement(wherecode.toString())) {
 				Object[] values = args.values().stream().toArray();
 				for (int count = 0; count < values.length; count++) {
-					Object object = values[count];
-					if (object instanceof String)
-						statement.setString(count + 1, (String) object);
-					else if (object instanceof Boolean)
-						statement.setBoolean(count + 1, (Boolean) object);
-					else
-						statement.setObject(count + 1, object);
+					setStatementParameter(statement, count + 1, values[count]);
 				}
 				rs = statement.executeUpdate();
 			}
@@ -611,7 +595,7 @@ public final class TownySQLSource extends TownyDatabaseHandler {
 
 		try (Connection connection = getConnection();
 			 Statement s = connection.createStatement();
-			 ResultSet rs = s.executeQuery("SELECT groupID FROM " + tb_prefix + "PLOTGROUPS")) {
+			 ResultSet rs = s.executeQuery("SELECT " + quoteIdentifier("groupID") + " FROM " + tb_prefix + "PLOTGROUPS")) {
 
 			while (rs.next()) {
 				try {
@@ -2446,11 +2430,11 @@ public final class TownySQLSource extends TownyDatabaseHandler {
 
 			// Wilderness Explosion Protection entities
 			if (world.getPlotManagementWildRevertEntities() != null)
-				nat_hm.put("PlotManagementWildRegenEntities", StringMgmt.join(BukkitTools.convertKeyedToString(world.getPlotManagementWildRevertEntities()), "#"));
+				nat_hm.put("plotManagementWildRegenEntities", StringMgmt.join(BukkitTools.convertKeyedToString(world.getPlotManagementWildRevertEntities()), "#"));
 
 			// Wilderness Explosion Protection Block Whitelist
 			if (world.getPlotManagementWildRevertBlockWhitelist() != null)
-				nat_hm.put("PlotManagementWildRegenBlockWhitelist",
+				nat_hm.put("plotManagementWildRegenBlockWhitelist",
 						StringMgmt.join(world.getPlotManagementWildRevertBlockWhitelist(), "#"));
 
 			// Wilderness Explosion Protection Materials to not overwrite.
@@ -2466,7 +2450,7 @@ public final class TownySQLSource extends TownyDatabaseHandler {
 
 			// Wilderness Explosion Protection blocks
 			if (world.getPlotManagementWildRevertBlocks() != null)
-				nat_hm.put("PlotManagementWildRegenBlocks",
+				nat_hm.put("plotManagementWildRegenBlocks",
 						StringMgmt.join(world.getPlotManagementWildRevertBlocks(), "#"));
 
 			// Using Towny
